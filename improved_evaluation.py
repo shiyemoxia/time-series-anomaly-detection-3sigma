@@ -4,9 +4,8 @@ improved_evaluation.py
 改进的3sigma方法 vs 传统点调整方法对比脚本
 
 核心改进：
-1. 修改数据生成中的异常低分回落范围，使其更现实
-2. 消除人为设定的"完美分界点"，创造更公平的对比环境
-3. 验证3sigma自适应阈值方法在更现实数据上的表现
+1. 消除人为设定的"完美分界点"，创造更公平的对比环境  
+2. 验证3sigma自适应阈值方法在更现实数据上的表现
 
 对比方法：
 1. 传统固定阈值方法（扫描最佳阈值）
@@ -52,15 +51,12 @@ def generate_improved_scores(
     min_gap: int = 1,
     allow_close_segments: bool = True,
     scattered_anomaly_ratio: float = 0.02,
-    normal_high_score_noise_ratio: float = 0.02,
-    anomaly_low_score_ratio: float = 0.20,
     seed: int = 2025,
 ):
     """
-    改进的分数生成函数：修复异常低分回落范围，创造更现实的数据分布
+    改进的分数生成函数：创造更现实的数据分布
     
     关键改进：
-    - 异常低分回落范围从 [0.50, 0.70] 改为 [0.30, 0.60]
     - 消除人为的"完美分界点"，让正常分数和异常分数有更多重叠
     - 创造更公平的阈值对比环境
     
@@ -68,7 +64,6 @@ def generate_improved_scores(
     - n: 序列长度
     - normal_mu/sigma: 正常分数的均值和标准差
     - anomaly_mu/sigma: 异常分数的均值和标准差
-    - anomaly_low_score_ratio: 异常点中被压低到边缘分数的比例
     - 其他参数与原generate_scores相同
     
     返回：
@@ -120,17 +115,7 @@ def generate_improved_scores(
     anomaly_idx = np.where(gt == 1)[0]
     scores[anomaly_idx] = rng.normal(anomaly_mu, anomaly_sigma, len(anomaly_idx))
     
-    # 6) 关键改进：异常低分回落 - 修改范围使其更现实
-    if anomaly_low_score_ratio > 0 and len(anomaly_idx) > 0:
-        num_low = int(len(anomaly_idx) * anomaly_low_score_ratio)
-        if num_low > 0:
-            idx = rng.choice(anomaly_idx, num_low, replace=False)
-            # 关键修改：从 [0.50, 0.70] 改为 [0.30, 0.60]
-            # 让异常低分与正常高分有更多重叠，消除"完美分界点"
-            low_scores = rng.uniform(0.30, 0.60, len(idx))
-            scores[idx] = low_scores
-    
-    # 7) 零散异常点
+    # 6) 零散异常点
     if scattered_anomaly_ratio > 0:
         num_scattered = int(n * scattered_anomaly_ratio)
         if num_scattered > 0:
@@ -140,16 +125,7 @@ def generate_improved_scores(
                 scores[idx] = rng.uniform(0.70, 0.95, len(idx))
                 gt[idx] = 1
     
-    # 8) 正常高分噪声
-    if normal_high_score_noise_ratio > 0:
-        num_noise = int(n * normal_high_score_noise_ratio)
-        if num_noise > 0:
-            available_idx = np.where(gt == 0)[0]
-            if len(available_idx) >= num_noise:
-                idx = rng.choice(available_idx, num_noise, replace=False)
-                scores[idx] = rng.uniform(0.60, 0.85, len(idx))
-    
-    # 9) 截断到 [0, 1]
+    # 7) 截断到 [0, 1]
     scores = np.clip(scores, 0.0, 1.0)
     
     return scores, gt
@@ -201,7 +177,7 @@ if __name__ == "__main__":
     print("改进的3sigma方法 vs 传统点调整方法对比")
     print("=" * 70)
     
-    # 生成改进的数据（关键：修改异常低分回落范围）
+    # 生成改进的数据
     scores, gt = generate_improved_scores(
         n=1000,                             # 序列长度
         normal_mu=0.30, normal_sigma=0.08,  # 正常分数分布
@@ -212,8 +188,6 @@ if __name__ == "__main__":
         min_gap=1,                          # 段间最小间隔
         allow_close_segments=True,          # 允许段接近
         scattered_anomaly_ratio=0.02,      # 2%零散异常点
-        normal_high_score_noise_ratio=0.02,# 2%正常高分噪声
-        anomaly_low_score_ratio=0.20,      # 20%异常低分（关键改进）
         seed=2025,                          # 随机种子
     )
     
@@ -326,7 +300,6 @@ if __name__ == "__main__":
     # 数据改进说明
     print()
     print("数据改进说明:")
-    print("- 异常低分回落范围：从 [0.50, 0.70] 改为 [0.30, 0.60]")
     print("- 消除了人为的'完美分界点'，创造更公平的对比环境")
     print("- 正常分数和异常分数有更多重叠，更接近真实场景")
     print("=" * 70)

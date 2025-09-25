@@ -12,8 +12,6 @@ propagate_soft_experiment.py
    - num_segments_range, seg_len_range: 段数量/长度范围（段更碎→传播更有利）；
    - min_gap, allow_close_segments: 段间距（靠近易连片→事件级↑、点级Precision风险↑）；
    - scattered_anomaly_ratio: 零散异常点比例（传播补全更有效，但可能带来FP）；
-   - normal_high_score_noise_ratio: 正常高分噪声比例（Precision↓）；
-   - anomaly_low_score_ratio: 异常低分比例（Recall↓，传播更有价值）；
    - seed: 随机种子；
 
 2) 阈值与统计（estimate_mu_sigma, thr_mu3）：
@@ -247,8 +245,6 @@ if __name__ == "__main__":
         min_gap=1,
         allow_close_segments=True,
         scattered_anomaly_ratio=0.02,
-        normal_high_score_noise_ratio=0.02,
-        anomaly_low_score_ratio=0.20,
         seed=2025,
     )
 

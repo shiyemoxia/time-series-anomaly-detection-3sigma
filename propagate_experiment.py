@@ -31,15 +31,12 @@ def generate_scores(
     min_gap=2,                      # 异常段间最小间隔
     allow_close_segments=True,      # 是否允许异常段接近
     scattered_anomaly_ratio=0.02,   # 零散异常点比例
-    normal_high_score_noise_ratio=0.02,  # 正常高分噪声比例
-    anomaly_low_score_ratio=0.20,   # 异常低分比例
     seed=None,                      # 随机种子
 ):
     """
     生成更贴近真实场景的分数与标签：
     - 异常段数量/长度随机
     - 正常分数/异常分数分布重叠
-    - 正常高分污染 & 异常低分回落
     - 零散异常点
 
     若提供 anomaly_segments（[(l,r), ...]），则直接使用之。
@@ -97,25 +94,6 @@ def generate_scores(
             scores[idx] = rng.normal(anomaly_mu, anomaly_sigma, len(idx))
             gt[idx] = 1  # 标记为异常
 
-    # 5) 正常高分污染：提升一部分正常点至高分带（模拟假阳性）
-    if normal_high_score_noise_ratio > 0:
-        num_noisy = int(max(0, round(normal_high_score_noise_ratio * n)))
-        candidates = np.where(gt == 0)[0]  # 找到所有正常点位置
-        if candidates.size > 0 and num_noisy > 0:
-            # 随机选择一些正常点，将其分数提升到高分区间
-            idx = rng.choice(candidates, size=min(num_noisy, candidates.size), replace=False)
-            noisy = rng.uniform(0.65, 0.90, len(idx))  # 高分区间
-            scores[idx] = noisy
-
-    # 6) 异常低分回落：压低一部分异常点到边缘分数（模拟漏检/模型不自信）
-    if anomaly_low_score_ratio > 0:
-        num_low = int(max(0, round(anomaly_low_score_ratio * n)))
-        candidates = np.where(gt == 1)[0]  # 找到所有异常点位置
-        if candidates.size > 0 and num_low > 0:
-            # 随机选择一些异常点，将其分数压低到边缘区间
-            idx = rng.choice(candidates, size=min(num_low, candidates.size), replace=False)
-            low_scores = rng.uniform(0.50, 0.70, len(idx))  # 边缘分数区间
-            scores[idx] = low_scores
 
     # 最终确保所有分数都在[0,1]范围内
     scores = np.clip(scores, 0.0, 1.0)
@@ -244,8 +222,6 @@ if __name__ == "__main__":
         min_gap=1,                          # 段间最小间隔
         allow_close_segments=True,          # 允许段接近
         scattered_anomaly_ratio=0.02,      # 2% 零散异常点
-        normal_high_score_noise_ratio=0.02,# 2% 正常高分污染
-        anomaly_low_score_ratio=0.20,      # 20% 异常被压到边缘分数
         seed=2025,                          # 随机种子
     )
     

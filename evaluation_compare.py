@@ -34,6 +34,9 @@ from metrics import (
     point_metrics,                      # 点级指标（常规F1）
     affiliation_f1,                     # 事件级重叠F1（Affiliation F1）
     point_metrics_pa_reward,            # 点调整方法（奖励整段）
+    comprehensive_metrics,              # 完整指标（P、R、F1、FPR、AP）
+    compute_ap,                         # AP值计算
+    compute_fpr,                        # FPR值计算
 )
 
 
@@ -52,8 +55,6 @@ if __name__ == "__main__":
         min_gap=1,                          # 段间最小间隔
         allow_close_segments=True,          # 允许段接近
         scattered_anomaly_ratio=0.02,      # 2%零散异常点
-        normal_high_score_noise_ratio=0.02,# 2%正常高分噪声
-        anomaly_low_score_ratio=0.20,      # 20%异常低分
         seed=2025,                          # 随机种子
     )
 
@@ -83,14 +84,14 @@ if __name__ == "__main__":
 
     # ========== 方法1: 传统固定阈值方法（使用最佳阈值） ==========
     pred_traditional = baseline_predict(scores, best_traditional_thr)
-    traditional_f1 = point_metrics(gt, pred_traditional)['f1']
-    traditional_pa_f1 = point_metrics_pa_reward(gt, pred_traditional)['f1']  # 使用奖励整段
+    traditional_metrics = comprehensive_metrics(gt, pred_traditional, scores)
+    traditional_pa_metrics = point_metrics_pa_reward(gt, pred_traditional)
     traditional_aff_f1 = affiliation_f1(gt, pred_traditional)['f1']
 
     # ========== 方法2: 3sigma自适应阈值方法 ==========
     pred_3sigma = baseline_predict(scores, thr_3sigma)
-    sigma3_f1 = point_metrics(gt, pred_3sigma)['f1']
-    sigma3_pa_f1 = point_metrics_pa_reward(gt, pred_3sigma)['f1']  # 使用奖励整段
+    sigma3_metrics = comprehensive_metrics(gt, pred_3sigma, scores)
+    sigma3_pa_metrics = point_metrics_pa_reward(gt, pred_3sigma)
     sigma3_aff_f1 = affiliation_f1(gt, pred_3sigma)['f1']
 
     # ========== 方法3: 软合并传播（3sigma + 传播） ==========
@@ -101,8 +102,8 @@ if __name__ == "__main__":
         use_softmax=True, sigma_min=0.5, radius_scale=2.0,
     )
     pred_soft = threshold_predict(soft_scores, thr_3sigma)
-    soft_f1 = point_metrics(gt, pred_soft)['f1']
-    soft_pa_f1 = point_metrics_pa_reward(gt, pred_soft)['f1']  # 使用奖励整段
+    soft_metrics = comprehensive_metrics(gt, pred_soft, soft_scores)
+    soft_pa_metrics = point_metrics_pa_reward(gt, pred_soft)
     soft_aff_f1 = affiliation_f1(gt, pred_soft)['f1']
 
     # ========== 方法4: 代表点传播（3sigma + 传播） ==========
@@ -111,53 +112,137 @@ if __name__ == "__main__":
         seed_thr=max(0.65, thr_3sigma), sigma_min=0.5, radius_scale=2.0, fuse_mode="mean",
     )
     pred_rep = threshold_predict(rep_scores, thr_3sigma)
-    rep_f1 = point_metrics(gt, pred_rep)['f1']
-    rep_pa_f1 = point_metrics_pa_reward(gt, pred_rep)['f1']  # 使用奖励整段
+    rep_metrics = comprehensive_metrics(gt, pred_rep, rep_scores)
+    rep_pa_metrics = point_metrics_pa_reward(gt, pred_rep)
     rep_aff_f1 = affiliation_f1(gt, pred_rep)['f1']
 
     # ========== 核心对比结果 ==========
-    print("3sigma方法 vs 传统点调整方法 - 分数对比")
-    print("=" * 60)
+    print("3sigma方法 vs 传统点调整方法 - 完整评价指标对比")
+    print("=" * 90)
     
-    # 表格标题
-    print(f"{'方法':<20} {'常规F1':<10} {'点调整F1':<10} {'Affiliation F1':<12}")
+    # 1. 常规点级指标表格（Precision、Recall、F1-Score、FPR、AP）
+    print("【常规点级指标】")
+    print(f"{'方法':<20} {'Precision':<10} {'Recall':<10} {'F1-Score':<10} {'FPR':<10} {'AP':<10}")
+    print("-" * 80)
+    
+    print(f"{'传统最佳阈值(' + str(best_traditional_thr) + ')':<20} "
+          f"{traditional_metrics['precision']:<10.3f} "
+          f"{traditional_metrics['recall']:<10.3f} "
+          f"{traditional_metrics['f1']:<10.3f} "
+          f"{traditional_metrics['fpr']:<10.3f} "
+          f"{traditional_metrics['ap']:<10.3f}")
+    
+    print(f"{'3sigma自适应阈值':<20} "
+          f"{sigma3_metrics['precision']:<10.3f} "
+          f"{sigma3_metrics['recall']:<10.3f} "
+          f"{sigma3_metrics['f1']:<10.3f} "
+          f"{sigma3_metrics['fpr']:<10.3f} "
+          f"{sigma3_metrics['ap']:<10.3f}")
+    
+    print(f"{'软合并传播+3sigma':<20} "
+          f"{soft_metrics['precision']:<10.3f} "
+          f"{soft_metrics['recall']:<10.3f} "
+          f"{soft_metrics['f1']:<10.3f} "
+          f"{soft_metrics['fpr']:<10.3f} "
+          f"{soft_metrics['ap']:<10.3f}")
+    
+    print(f"{'代表点传播+3sigma':<20} "
+          f"{rep_metrics['precision']:<10.3f} "
+          f"{rep_metrics['recall']:<10.3f} "
+          f"{rep_metrics['f1']:<10.3f} "
+          f"{rep_metrics['fpr']:<10.3f} "
+          f"{rep_metrics['ap']:<10.3f}")
+    
+    print()
+    
+    # 2. 点调整指标表格（PA Reward）
+    print("【点调整指标（PA Reward）】")
+    print(f"{'方法':<20} {'PA-Precision':<12} {'PA-Recall':<10} {'PA-F1':<10}")
     print("-" * 60)
     
-    # 各方法结果
-    print(f"{'传统最佳阈值(' + str(best_traditional_thr) + ')':<20} {traditional_f1:<10.3f} {traditional_pa_f1:<10.3f} {traditional_aff_f1:<12.3f}")
-    print(f"{'3sigma自适应阈值':<20} {sigma3_f1:<10.3f} {sigma3_pa_f1:<10.3f} {sigma3_aff_f1:<12.3f}")
-    print(f"{'软合并传播+3sigma':<20} {soft_f1:<10.3f} {soft_pa_f1:<10.3f} {soft_aff_f1:<12.3f}")
-    print(f"{'代表点传播+3sigma':<20} {rep_f1:<10.3f} {rep_pa_f1:<10.3f} {rep_aff_f1:<12.3f}")
+    print(f"{'传统最佳阈值(' + str(best_traditional_thr) + ')':<20} "
+          f"{traditional_pa_metrics['precision']:<12.3f} "
+          f"{traditional_pa_metrics['recall']:<10.3f} "
+          f"{traditional_pa_metrics['f1']:<10.3f}")
     
-    print("=" * 60)
+    print(f"{'3sigma自适应阈值':<20} "
+          f"{sigma3_pa_metrics['precision']:<12.3f} "
+          f"{sigma3_pa_metrics['recall']:<10.3f} "
+          f"{sigma3_pa_metrics['f1']:<10.3f}")
+    
+    print(f"{'软合并传播+3sigma':<20} "
+          f"{soft_pa_metrics['precision']:<12.3f} "
+          f"{soft_pa_metrics['recall']:<10.3f} "
+          f"{soft_pa_metrics['f1']:<10.3f}")
+    
+    print(f"{'代表点传播+3sigma':<20} "
+          f"{rep_pa_metrics['precision']:<12.3f} "
+          f"{rep_pa_metrics['recall']:<10.3f} "
+          f"{rep_pa_metrics['f1']:<10.3f}")
+    
+    print()
+    
+    # 3. 事件级指标表格（Affiliation F1）
+    print("【事件级指标】")
+    print(f"{'方法':<20} {'Affiliation F1':<15}")
+    print("-" * 40)
+    
+    print(f"{'传统最佳阈值(' + str(best_traditional_thr) + ')':<20} {traditional_aff_f1:<15.3f}")
+    print(f"{'3sigma自适应阈值':<20} {sigma3_aff_f1:<15.3f}")
+    print(f"{'软合并传播+3sigma':<20} {soft_aff_f1:<15.3f}")
+    print(f"{'代表点传播+3sigma':<20} {rep_aff_f1:<15.3f}")
+    
+    print("=" * 90)
     
     # 核心改进分析
     print("核心改进分析:")
-    print(f"3sigma vs 传统 - 常规F1改进:     {sigma3_f1 - traditional_f1:+.3f}")
-    print(f"3sigma vs 传统 - 点调整F1改进:   {sigma3_pa_f1 - traditional_pa_f1:+.3f}")
+    print(f"3sigma vs 传统 - 常规F1改进:     {sigma3_metrics['f1'] - traditional_metrics['f1']:+.3f}")
+    print(f"3sigma vs 传统 - 点调整F1改进:   {sigma3_pa_metrics['f1'] - traditional_pa_metrics['f1']:+.3f}")
     print(f"3sigma vs 传统 - Affiliation F1改进: {sigma3_aff_f1 - traditional_aff_f1:+.3f}")
+    print(f"3sigma vs 传统 - AP改进:         {sigma3_metrics['ap'] - traditional_metrics['ap']:+.3f}")
     
     print()
     print("最佳方法排名（按常规F1）:")
     methods = [
-        (f"传统最佳阈值({best_traditional_thr})", traditional_f1),
-        ("3sigma自适应阈值", sigma3_f1), 
-        ("软合并传播+3sigma", soft_f1),
-        ("代表点传播+3sigma", rep_f1)
+        (f"传统最佳阈值({best_traditional_thr})", traditional_metrics['f1']),
+        ("3sigma自适应阈值", sigma3_metrics['f1']), 
+        ("软合并传播+3sigma", soft_metrics['f1']),
+        ("代表点传播+3sigma", rep_metrics['f1'])
     ]
     methods.sort(key=lambda x: x[1], reverse=True)
     for i, (method, score) in enumerate(methods, 1):
         print(f"{i}. {method:<20} F1 = {score:.3f}")
+    
+    print()
+    print("最佳方法排名（按AP值）:")
+    ap_methods = [
+        (f"传统最佳阈值({best_traditional_thr})", traditional_metrics['ap']),
+        ("3sigma自适应阈值", sigma3_metrics['ap']), 
+        ("软合并传播+3sigma", soft_metrics['ap']),
+        ("代表点传播+3sigma", rep_metrics['ap'])
+    ]
+    ap_methods.sort(key=lambda x: x[1], reverse=True)
+    for i, (method, score) in enumerate(ap_methods, 1):
+        print(f"{i}. {method:<20} AP = {score:.3f}")
         
     print()
     print("结论:")
-    if sigma3_f1 > traditional_f1:
-        print("✓ 3sigma自适应阈值方法优于传统固定阈值方法")
+    if sigma3_metrics['f1'] > traditional_metrics['f1']:
+        print("✓ 3sigma自适应阈值方法在F1指标上优于传统固定阈值方法")
     else:
-        print("✗ 3sigma自适应阈值方法未能超越传统固定阈值方法")
+        print("✗ 3sigma自适应阈值方法在F1指标上未能超越传统固定阈值方法")
         
-    if max(soft_f1, rep_f1) > sigma3_f1:
-        best_propagate = "软合并传播" if soft_f1 > rep_f1 else "代表点传播"
-        print(f"✓ {best_propagate}进一步提升了3sigma方法的性能")
+    if sigma3_metrics['ap'] > traditional_metrics['ap']:
+        print("✓ 3sigma自适应阈值方法在AP指标上优于传统固定阈值方法")
+    else:
+        print("✗ 3sigma自适应阈值方法在AP指标上未能超越传统固定阈值方法")
+        
+    if max(soft_metrics['f1'], rep_metrics['f1']) > sigma3_metrics['f1']:
+        best_propagate = "软合并传播" if soft_metrics['f1'] > rep_metrics['f1'] else "代表点传播"
+        print(f"✓ {best_propagate}进一步提升了3sigma方法的F1性能")
+        
+    if max(soft_metrics['ap'], rep_metrics['ap']) > sigma3_metrics['ap']:
+        best_propagate_ap = "软合并传播" if soft_metrics['ap'] > rep_metrics['ap'] else "代表点传播"
+        print(f"✓ {best_propagate_ap}进一步提升了3sigma方法的AP性能")
 
 
